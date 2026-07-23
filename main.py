@@ -14,6 +14,111 @@ DICE_GLYPHS = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
 WESTERN_NAMES = ["Javier", "Irish", "West Dickens"]
 
 
+# More than 500 unique, family-friendly Western banter combinations are generated
+# locally from these phrase parts. No database or external service is required.
+BANTER_OPENERS = {
+    "Javier": [
+        "Easy now, amigo", "Listen closely, friend", "The desert is watching",
+        "Keep that hand steady", "I have seen braver bets", "Do not blink now",
+        "The cards are not here to save you", "Your cup sounds nervous",
+        "This table remembers liars", "The sun is setting on that wager",
+        "A quiet man hears every shaky die", "Let us settle this cleanly",
+    ],
+    "Irish": [
+        "By all the dusty bottles", "Steady there, partner", "That is a lively claim",
+        "I nearly spilled my drink", "Hear that old table creak", "Well now, fortune smiles",
+        "I have heard taller tales", "Keep your hat tied down", "The saloon has gone quiet",
+        "There is thunder in that cup", "My luck has not left yet", "Pull up your courage",
+    ],
+    "West Dickens": [
+        "My discerning customer", "Observe a master at work", "By scientific calculation",
+        "A remarkable demonstration", "Consider the evidence", "Fortune favors good presentation",
+        "My patented instinct says", "For educational purposes", "The odds have spoken",
+        "A premium wager indeed", "No refunds on bad guesses", "Behold professional confidence",
+    ],
+}
+
+BANTER_CORES = {
+    "raise": [
+        "your last bid had less backbone than a tumbleweed",
+        "I am raising the price of your doubt",
+        "let us see whether your nerve matches your voice",
+        "this bid rides farther than yours",
+        "the next step is steeper than it looks",
+        "I reckon your confidence just got expensive",
+        "you may want to count your remaining dice",
+        "the table has room for one more bold claim",
+        "I brought a stronger number to this argument",
+        "your safe little wager ends here",
+        "I can hear hesitation under that cup",
+        "this ought to make the room a little warmer",
+    ],
+    "bluff": [
+        "that story has too many holes in its saddle",
+        "I call that claim dust and smoke",
+        "your numbers do not ride together",
+        "let us lift the cups and end the mystery",
+        "I would not buy that tale for one cent",
+        "the truth is about to walk through the door",
+        "your wager sounds lonelier than it should",
+        "I have heard enough wind for one turn",
+        "that bid is wearing borrowed boots",
+        "time to see what is hiding under the leather",
+        "your confidence just outran the arithmetic",
+        "I am putting that tall tale on trial",
+    ],
+    "spot": [
+        "I say the count lands exactly on the mark",
+        "not one more and not one less",
+        "the number is sitting right where I expected",
+        "fortune has drawn a perfect circle",
+        "this count fits tighter than a new holster",
+        "I will stake a die on the exact number",
+        "the table has already whispered the answer",
+        "there is no room left on either side of that bid",
+        "I reckon the count is sharp as a pin",
+        "the truth is balanced on that exact figure",
+        "I am calling the center of the target",
+        "this wager stops precisely here",
+    ],
+    "win": [
+        "that lost die may teach a useful lesson",
+        "the table collected its fee from you",
+        "fortune tipped its hat in my direction",
+        "that round belongs on my side of the ledger",
+        "your cup feels a little lighter now",
+        "the truth arrived before your rescue",
+        "one die fewer makes the next claim interesting",
+        "the dust has settled in my favor",
+        "the table rewarded a steadier hand",
+        "that wager took the long road home",
+        "my arithmetic survived the shootout",
+        "the saloon heard the result clearly",
+    ],
+    "lose": [
+        "enjoy that point because the trail is not over",
+        "one bad turn does not empty my saddlebag",
+        "the next roll will remember this",
+        "fortune borrowed a die and owes me interest",
+        "you found the mark this time",
+        "I will answer that result in the next round",
+        "the table got one past me",
+        "do not mistake a stumble for surrender",
+        "that was a clean hit, but I am still seated",
+        "my cup is lighter, not my nerve",
+        "the dust caught my eyes for one round",
+        "keep smiling while the luck lasts",
+    ],
+}
+
+BANTER_CLOSERS = [
+    "Choose carefully.", "The cups will tell.", "Let the dice decide.",
+    "Keep your nerve.", "The table is listening.", "We shall know soon enough.",
+    "No need to rush.", "That is my final word.", "Watch the count.",
+    "The truth is under those cups.", "Your move, partner.", "Fortune dislikes hesitation.",
+]
+
+
 @dataclass
 class Player:
     """Represents one human or AI participant."""
@@ -76,6 +181,7 @@ class Game:
         self.round_number = 0
         self.logs: List[str] = []
         self.winner: Optional[str] = None
+        self.recent_taunts: List[str] = []
         self.start_round(0)
 
     @property
@@ -91,7 +197,27 @@ class Game:
     def add_log(self, message: str) -> None:
         """Prepend the round number and retain a bounded history."""
         self.logs.append(f"Round {self.round_number}: {message}")
-        self.logs = self.logs[-200:]
+        self.logs = self.logs[-500:]
+
+    def add_bot_banter(self, bot_index: int, event: str) -> None:
+        """Add varied, non-abusive Western banter for an AI action or result."""
+        bot = self.players[bot_index]
+        if bot.is_human or bot.name not in BANTER_OPENERS:
+            return
+        cores = BANTER_CORES.get(event, BANTER_CORES["raise"])
+        candidates = [
+            f"{opener}, {core}. {closer}"
+            for opener in BANTER_OPENERS[bot.name]
+            for core in cores
+            for closer in BANTER_CLOSERS
+        ]
+        available = [line for line in candidates if line not in self.recent_taunts]
+        line = random.choice(available or candidates)
+        self.recent_taunts.append(line)
+        self.recent_taunts = self.recent_taunts[-40:]
+        self.add_log(
+            f'<span class="bot-banter"><b>{bot.name}:</b> “{line}”</span>'
+        )
 
     def active_indices(self) -> List[int]:
         """Return indices of all non-eliminated players."""
@@ -171,13 +297,18 @@ class Game:
         )
 
     def reveal_text(self) -> str:
-        """Return all hands for the post-challenge reveal log."""
+        """Return all revealed hands with large, readable dice for the game log."""
         hands = []
         for player in self.players:
             if player.dice:
-                glyphs = " ".join(DICE_GLYPHS[die] for die in player.dice)
-                hands.append(f"{player.name}: {glyphs}")
-        return " | ".join(hands)
+                glyphs = " ".join(
+                    f'<span class="log-die">{DICE_GLYPHS[die]}</span>'
+                    for die in player.dice
+                )
+                hands.append(
+                    f'<span class="log-player-name">{player.name}:</span> {glyphs}'
+                )
+        return '<span class="log-hand-separator"> | </span>'.join(hands)
 
     def call_bluff(self) -> Tuple[bool, str]:
         """Resolve a bluff call, remove one die, then begin a new round."""
@@ -193,6 +324,10 @@ class Game:
         loser = self.players[loser_index]
         loser.lose_die()
         self.add_log(f"{loser.name} loses one die and now has {loser.dice_count}.")
+        if loser.is_human and not self.players[bidder_index].is_human:
+            self.add_bot_banter(bidder_index, "win")
+        elif not loser.is_human:
+            self.add_bot_banter(loser_index, "lose")
         if not loser.active:
             self.add_log(f"{loser.name} is eliminated.")
         self.check_winner()
@@ -215,10 +350,14 @@ class Game:
             for index in affected:
                 self.players[index].lose_die()
             self.add_log(f"Exact! Every player except {caller.name} loses one die.")
+            if not caller.is_human:
+                self.add_bot_banter(caller_index, "win")
             starter_index = caller_index
         else:
             caller.lose_die()
             self.add_log(f"Not exact. {caller.name} loses one die and now has {caller.dice_count}.")
+            if not caller.is_human:
+                self.add_bot_banter(caller_index, "lose")
             starter_index = caller_index
         for player in self.players:
             if player.dice_count == 0 and player.dice:
@@ -305,11 +444,13 @@ class Game:
         if self.winner or self.current_player.is_human:
             return
         difficulty = self.difficulty
+        actor_index = self.current_player_index
         if self.current_bid is None:
             if difficulty == "Easy":
                 quantity, face = random.choice(self.possible_raises())
             else:
                 quantity, face = self.choose_intelligent_raise(difficulty) or random.choice(self.possible_raises())
+            self.add_bot_banter(actor_index, "raise")
             self.raise_bid(quantity, face)
             return
 
@@ -320,25 +461,32 @@ class Game:
         if difficulty == "Easy":
             roll = random.random()
             if roll < 0.16:
+                self.add_bot_banter(actor_index, "spot")
                 self.call_spot_on()
             elif roll < 0.36 or not options:
+                self.add_bot_banter(actor_index, "bluff")
                 self.call_bluff()
             else:
                 quantity, face = random.choice(options)
+                self.add_bot_banter(actor_index, "raise")
                 self.raise_bid(quantity, face)
             return
 
         bluff_threshold = 0.24 if difficulty == "Medium" else 0.16
         spot_threshold = 0.24 if difficulty == "Medium" else 0.30
         if spot_probability >= spot_threshold and random.random() < (0.38 if difficulty == "Medium" else 0.62):
+            self.add_bot_banter(actor_index, "spot")
             self.call_spot_on()
         elif probability < bluff_threshold or not options:
+            self.add_bot_banter(actor_index, "bluff")
             self.call_bluff()
         else:
             choice = self.choose_intelligent_raise(difficulty)
             if choice is None:
+                self.add_bot_banter(actor_index, "bluff")
                 self.call_bluff()
             else:
+                self.add_bot_banter(actor_index, "raise")
                 self.raise_bid(*choice)
 
     def estimate_exact_probability(self, bid: Bid, observer_index: int) -> float:
@@ -393,8 +541,45 @@ st.markdown(
         border-radius: 5px; font-weight: 800; border: 1px solid #dfb45b;
     }
     .log-panel {
-        height: 280px; overflow-y: auto; background: #130c08; border: 1px solid #765629;
-        border-radius: 8px; padding: .8rem; color: #e5d1a0; font-family: ui-monospace, monospace;
+        height: 320px; overflow-y: auto; background: #130c08; border: 1px solid #765629;
+        border-radius: 8px; padding: .9rem; color: #e5d1a0; font-family: ui-monospace, monospace;
+        line-height: 1.85;
+    }
+    .log-die {
+        display: inline-block;
+        color: #f7d77c;
+        font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
+        font-size: 2rem;
+        line-height: 1;
+        margin: 0 .08rem;
+        vertical-align: middle;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+    }
+    .log-player-name {
+        color: #e8bd62;
+        font-weight: 800;
+        white-space: nowrap;
+    }
+    .bot-banter {
+        display: inline-block;
+        background: linear-gradient(135deg, #3b2416, #24140d);
+        border-left: 4px solid #cf9f43;
+        border-radius: 4px 10px 10px 4px;
+        color: #f2d9a0;
+        font-family: Georgia, serif;
+        font-style: italic;
+        line-height: 1.45;
+        margin: .25rem 0;
+        padding: .45rem .7rem;
+    }
+    .bot-banter b {
+        color: #f0bd55;
+        font-style: normal;
+    }
+    .log-hand-separator {
+        color: #8e6a2f;
+        font-weight: 800;
+        margin: 0 .25rem;
     }
     .player-active { color: #efc86f; font-weight: 800; }
     .player-out { color: #8b8177; text-decoration: line-through; }
