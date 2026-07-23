@@ -39,13 +39,13 @@ class Player:
             self.dice = []
 
     def known_matches(self, face: int) -> int:
-        """Count target-face dice and wild ones in this player's hand."""
-        return sum(1 for die in self.dice if die == face or die == 1)
+        """Count dice that exactly match the requested face."""
+        return sum(1 for die in self.dice if die == face)
 
 
 @dataclass(frozen=True)
 class Bid:
-    """An immutable bid of quantity dice showing one non-one face."""
+    """An immutable bid of quantity dice showing one face from 1 through 6."""
 
     quantity: int
     face: int
@@ -53,7 +53,7 @@ class Bid:
 
     def is_higher_than(self, other: Optional["Bid"]) -> bool:
         """Use RDR-style ordering: quantity first, then face."""
-        if self.quantity < 1 or self.face not in range(2, 7):
+        if self.quantity < 1 or self.face not in range(1, 7):
             return False
         if other is None:
             return True
@@ -137,8 +137,8 @@ class Game:
             return False, "Quantity must be at least 1."
         if quantity > self.total_dice:
             return False, f"Quantity cannot exceed the {self.total_dice} dice in play."
-        if face not in range(2, 7):
-            return False, "Bid face must be between 2 and 6; ones are wild."
+        if face not in range(1, 7):
+            return False, "Bid face must be between 1 and 6."
         candidate = Bid(quantity, face, self.current_player_index)
         if not candidate.is_higher_than(self.current_bid):
             return False, "The new bid must have a higher quantity, or the same quantity with a higher face."
@@ -158,7 +158,7 @@ class Game:
         return True, "Bid accepted."
 
     def actual_bid_count(self, bid: Optional[Bid] = None) -> int:
-        """Count target faces plus wild ones across all active hands."""
+        """Count exact target faces across all active hands."""
         target = bid or self.current_bid
         if target is None:
             return 0
@@ -167,7 +167,7 @@ class Game:
             for player in self.players
             if player.active
             for die in player.dice
-            if die == target.face or die == 1
+            if die == target.face
         )
 
     def reveal_text(self) -> str:
@@ -236,7 +236,7 @@ class Game:
         return True, "Spot-On resolved."
 
     @staticmethod
-    def binomial_tail(n: int, needed: int, probability: float = 2 / 6) -> float:
+    def binomial_tail(n: int, needed: int, probability: float = 1 / 6) -> float:
         """Calculate P(X >= needed) for X ~ Binomial(n, probability)."""
         if needed <= 0:
             return 1.0
@@ -252,7 +252,7 @@ class Game:
         Estimate bid success with a binomial model.
 
         For a player observer, their hand is known exactly and every unknown die
-        matches either the target face or wildcard one with probability 2/6.
+        matches the target face with probability 1/6.
         Without an observer, all dice are treated as unknown.
         """
         if observer_index is None:
@@ -263,13 +263,13 @@ class Game:
             known_matches = observer.known_matches(bid.face)
             unknown_dice = self.total_dice - observer.dice_count
         needed = bid.quantity - known_matches
-        return self.binomial_tail(unknown_dice, needed, 2 / 6)
+        return self.binomial_tail(unknown_dice, needed, 1 / 6)
 
     def possible_raises(self) -> List[Tuple[int, int]]:
         """Enumerate every legal raise remaining in this round."""
         candidates: List[Tuple[int, int]] = []
         for quantity in range(1, self.total_dice + 1):
-            for face in range(2, 7):
+            for face in range(1, 7):
                 candidate = Bid(quantity, face, self.current_player_index)
                 if candidate.is_higher_than(self.current_bid):
                     candidates.append((quantity, face))
@@ -349,7 +349,7 @@ class Game:
         needed = bid.quantity - known
         if needed < 0 or needed > unknown:
             return 0.0
-        p = 2 / 6
+        p = 1 / 6
         return math.comb(unknown, needed) * (p**needed) * ((1 - p) ** (unknown - needed))
 
 
@@ -459,12 +459,12 @@ with st.sidebar:
         st.markdown(
             """
             - Every player starts with five dice.
-            - Ones are wild and count as the bid face.
+            - Every die counts only as the face it actually shows; there are no wildcards.
             - A raise must increase quantity, or keep quantity and increase face.
             - **Call Bluff:** bidder loses a die if the actual count is below the bid; otherwise caller loses one.
             - **Spot-On:** if exact, every other player loses one die; otherwise caller loses one.
             - A player with zero dice is eliminated. Last player standing wins.
-            - Bid faces are 2 through 6 because ones serve exclusively as wild dice.
+            - Any face from 1 through 6 may be bid.
             """
         )
 
@@ -527,13 +527,13 @@ else:
     st.subheader("Action Panel")
     if game.current_player.is_human and game.players[0].active:
         default_quantity = 1
-        default_face = 2
+        default_face = 1
         if game.current_bid:
             default_quantity = min(game.total_dice, game.current_bid.quantity)
             default_face = min(6, game.current_bid.face + 1)
-            if default_face > 6 or (default_quantity, default_face) <= (game.current_bid.quantity, game.current_bid.face):
+            if (default_quantity, default_face) <= (game.current_bid.quantity, game.current_bid.face):
                 default_quantity = min(game.total_dice, game.current_bid.quantity + 1)
-                default_face = 2
+                default_face = 1
 
         action_col, bluff_col, spot_col = st.columns([2, 1, 1])
         with action_col:
@@ -544,7 +544,8 @@ else:
                     value=max(1, default_quantity), step=1,
                 )
             with f_col:
-                face = st.selectbox("Face", [2, 3, 4, 5, 6], index=[2, 3, 4, 5, 6].index(default_face))
+                face_options = [1, 2, 3, 4, 5, 6]
+                face = st.selectbox("Face", face_options, index=face_options.index(default_face))
             if st.button("Raise Bid", use_container_width=True):
                 ok, message = game.raise_bid(int(quantity), int(face))
                 st.session_state.notice = message
